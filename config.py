@@ -1,25 +1,37 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
 from pathlib import Path
 import tomllib
 
-class Settings(dict):
-    __slots__ = ("_data",)
+DEFAULT_CONFIG = "config.toml"
 
-    def __init__(self, raw: dict):
-        super().__init__(raw)
-        self._data = raw
+@dataclass(slots=True)
+class DatabaseConfig:
+    data: str = "magog.db"
 
-    def __getattr__(self, item):
-        try:
-            return self._data[item]
-        except KeyError:
-            raise AttributeError(item)
+@dataclass(slots=True)
+class CatalogConfig:
+    source: str | None = None
 
-def load_config(path: str | Path) -> Settings:
-    path = Path(path)
-    if not path.exists():
-        raise FileNotFoundError(f"Config file not found: {path}")
+@dataclass(slots=True)
+class LibraryConfig:
+    path: str | None = None
 
-    with path.open("rb") as f:
-        raw = tomllib.load(f)
 
-    return Settings(raw)
+@dataclass(slots=True)
+class Config:
+    catalog: CatalogConfig
+    library: LibraryConfig
+    database: DatabaseConfig
+
+
+def load_config(path: str | Path = DEFAULT_CONFIG) -> Config:
+    with open(path, "rb") as fp:
+        data = tomllib.load(fp)
+
+    return Config(
+        catalog  = CatalogConfig(source=data.get("catalog", {}).get("source")),
+        library  = LibraryConfig(path=data.get("library", {}).get("path")),
+        database = DatabaseConfig(data=data.get("database", {}).get("data", "magog.db"))
+    )
