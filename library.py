@@ -682,7 +682,7 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
 
         with get_session(cfg.database.data) as session:
             try:
-                scan(session=session, library_path=library_path, recursive=args.recursive)
+                scan(session=session, library_path=library_path, recursive=args.r)
             except (OSError, ValueError) as exc:
                 print(f"Unable to scan library path '{library_path}': {exc}", file=sys.stderr)
                 return 1
