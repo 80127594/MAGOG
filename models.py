@@ -26,6 +26,9 @@ class CatalogProduct(Base):
     slug: Mapped[str] = mapped_column(String, nullable=False)
     title: Mapped[str] = mapped_column(String, nullable=False)
     global_date: Mapped[str | None] = mapped_column(String)
+    last_updated: Mapped[str | None] = mapped_column(String)
+    age_rating: Mapped[int | None] = mapped_column(Integer)
+    access: Mapped[int | None] = mapped_column(Integer)
 
     builds: Mapped[list["CatalogBuild"]] = relationship(
         back_populates="product",

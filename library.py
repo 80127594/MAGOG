@@ -204,11 +204,34 @@ def show(session, product_id: int | str | None = None, csv_output: bool = False,
         if (numeric_id is not None and session.get(CatalogProduct, numeric_id) is not None):
             product_id = numeric_id
         else:
-            product_id = session.scalar(
-                select(CatalogProduct.id)
+            slug_matches = session.execute(
+                select(
+                    CatalogProduct.id,
+                    CatalogProduct.type,
+                    CatalogProduct.last_updated,
+                    CatalogProduct.title,
+                )
+                .join(
+                    LibraryFile,
+                    LibraryFile.product_id == CatalogProduct.id,
+                )
                 .where(CatalogProduct.slug == product_id)
-                .limit(1)
+                .distinct()
+                .order_by(CatalogProduct.id)
             )
+            matches = slug_matches.all()
+            if len(matches) > 1:
+                print("Multiple products match slug; use product ID.", file=sys.stderr)
+                headers = ("product_id", "type", "last_updated", "title")
+                rows = [(row.id, row.type, row.last_updated, row.title) for row in matches]
+                if csv_output:
+                    writer = csv.writer(sys.stdout)
+                    writer.writerow(headers)
+                    writer.writerows(rows)
+                else:
+                    print_table(headers, rows)
+                return False
+            product_id = matches[0].id if matches else None
 
     if product_id is None:
         _print_no_library_product(session, requested_product, suggest=requested_is_slug)

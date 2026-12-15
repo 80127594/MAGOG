@@ -83,6 +83,11 @@ def _parse_last_updated(value: str) -> datetime:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc)
 
+def _format_last_updated(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).date().isoformat()
+
 def _format_date_published(value: str) -> str:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).strftime("%Y-%m-%d")
 
@@ -135,11 +140,29 @@ def show(session, product_id: int | str | None = None, csv_output: bool = False,
         if (numeric_id is not None and session.get(CatalogProduct, numeric_id) is not None):
             product_id = numeric_id
         else:
-            product_id = session.scalar(
-                select(CatalogProduct.id)
+            slug_matches = session.execute(
+                select(
+                    CatalogProduct.id,
+                    CatalogProduct.type,
+                    CatalogProduct.last_updated,
+                    CatalogProduct.title,
+                )
                 .where(CatalogProduct.slug == product_id)
-                .limit(1)
+                .order_by(CatalogProduct.id)
             )
+            matches = slug_matches.all()
+            if len(matches) > 1:
+                print("Multiple products with matching slug; use product ID.", file=sys.stderr)
+                headers = ("product_id", "type", "last_updated", "title")
+                rows = [(row.id, row.type, row.last_updated, row.title) for row in matches]
+                if csv_output:
+                    writer = csv.writer(sys.stdout)
+                    writer.writerow(headers)
+                    writer.writerows(rows)
+                else:
+                    print_table(headers, rows)
+                return False
+            product_id = matches[0].id if matches else None
 
     if (product_id is None or session.get(CatalogProduct, product_id) is None):
         print(f"No catalog product matching '{requested_product}'", file=sys.stderr)
@@ -520,6 +543,14 @@ def _ingest_product(session, product_data: dict, state: CatalogIngestionState) -
 
     if product_data.get("type") not in ("game", "dlc", "pack"):
         return False
+    # if product_data.get("store_date") is None:
+    #     return False
+    if product_data.get("store_state") == "coming-soon":
+        return False
+    if product_data['type'] == 'game' and len(product_data.get("builds", [])) == 0 and len(product_data.get("dl_installer", [])) == 0:
+        return False
+    if product_data['type'] == 'pack' and product_data.get('access') == 0 and len(product_data.get("dl_installer", [])) == 0:
+        return False
     product = _upsert_product(session, product_data, state)
     for build in product_data.get("builds", []):
         _upsert_build(session, build, state)
@@ -604,6 +635,7 @@ def _product_dlc_relationships(product_data: dict) -> set[tuple[int, int]]:
 
 def _upsert_product(session, product_data: dict, state: CatalogIngestionState) -> CatalogProduct:
     product_id = int(product_data["id"])
+    last_updated = _format_last_updated(product_data.get("last_updated"))
     product = state.pending_products_by_id.get(product_id)
     if product is None and product_id in state.known_products:
         product = session.get(CatalogProduct, product_id)
@@ -614,7 +646,10 @@ def _upsert_product(session, product_data: dict, state: CatalogIngestionState) -
             type=product_data["type"],
             slug=product_data["slug"],
             title=product_data["title"],
-            global_date=product_data.get("global_date")
+            global_date=product_data.get("global_date"),
+            last_updated=last_updated,
+            age_rating=product_data.get("age_rating"),
+            access=product_data.get("access")
         )
         session.add(product)
         state.pending_products_by_id[product_id] = product
@@ -623,6 +658,9 @@ def _upsert_product(session, product_data: dict, state: CatalogIngestionState) -
         product.slug = product_data["slug"]
         product.title = product_data["title"]
         product.global_date = product_data.get("global_date")
+        product.last_updated = last_updated
+        product.age_rating = product_data.get("age_rating")
+        product.access = product_data.get("access")
 
     state.known_products.add(product_id)
     return product
